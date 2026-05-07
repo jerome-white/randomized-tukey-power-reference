@@ -11,16 +11,39 @@ public final class TwoWayANOVA extends MulticomparisonsTest {
     int number_of_systems = data.columns;
     int number_of_topics = data.rows;
 
-    int dfe = (number_of_topics * number_of_systems) - number_of_systems;
+    int dfe = (number_of_topics - 1) * (number_of_systems - 1);
 
-    double ss_error = 0;
+    double grand_mean = StatUtils.mean(data.data);
+
+    // SS_total
+    double ss_total = 0;
+    for (double v : data.data) {
+      ss_total += (v - grand_mean) * (v - grand_mean);
+    }
+
+    // SS_systems: T * sum_over_systems((mean_system - grand_mean)^2)
+    double ss_systems = 0;
+    for (int i = 0; i < number_of_systems; i++) {
+      double mean_system = StatUtils.mean(data.getColumn(i).data);
+      ss_systems += (mean_system - grand_mean) * (mean_system - grand_mean);
+    }
+    ss_systems *= number_of_topics;
+
+    // SS_topics: S * sum_over_topics((mean_topic - grand_mean)^2)
+    double ss_topics = 0;
+    for (int t = 0; t < number_of_topics; t++) {
+      double mean_topic = StatUtils.mean(data.getRow(t).data);
+      ss_topics += (mean_topic - grand_mean) * (mean_topic - grand_mean);
+    }
+    ss_topics *= number_of_systems;
+
+    double ss_error = ss_total - ss_systems - ss_topics;
+    double ms_error = ss_error / dfe;
 
     for (int i = 0; i < data.columns; i++) {
       double[] column = data.getColumn(i).data;
       ss_error += StatUtils.variance(column) * (number_of_systems - 1);
     }
-
-    double ms_error = ss_error / dfe;
 
     double[] pvalues = new double[observedDifferences.length];
 
