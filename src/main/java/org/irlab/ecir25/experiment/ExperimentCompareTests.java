@@ -42,6 +42,10 @@ public class ExperimentCompareTests {
   // written, as in the published code.
   private static final boolean RECORDS = Boolean.getBoolean("records");
 
+  // The significant digits of the records' scores and p-values, from the
+  // system property records.digits.
+  private static final int RECORD_DIGITS = Integer.getInteger("records.digits", 8);
+
   // One run's simulations for one cell size and step, submitted to the
   // queue, and the file their results go to.
   private static final class Batch {
@@ -79,7 +83,7 @@ public class ExperimentCompareTests {
     double esBound =
         Double.parseDouble(System.getProperty("es.bound", "0.255"));
     LOG.info("Grid: simulations {}, metrics {}, systems {}, topics {}, "
-             + "es step {}, es bound {}, seed {}, records {}",
+             + "es step {}, es bound {}, seed {}, records {} ({} digits)",
              SIMULATIONS,
              Arrays.toString(metrics),
              Arrays.toString(numbersOfSystems),
@@ -87,7 +91,8 @@ public class ExperimentCompareTests {
              esStep,
              esBound,
              SEED,
-             RECORDS);
+             RECORDS,
+             RECORD_DIGITS);
 
     for (MetricEnum metric : metrics) {
       for (double alpha : alphas) {
@@ -181,7 +186,7 @@ public class ExperimentCompareTests {
                 try {
                   RecordWriter writer = writers.get(step);
                   if (writer == null) {
-                    writer = new RecordWriter(recordsFolder.resolve("step-" + step + ".jsonl.gz"));
+                    writer = new RecordWriter(recordsFolder.resolve("step-" + step + ".jsonl.gz"), RECORD_DIGITS);
                     writers.put(step, writer);
                   }
                   for (Simulation simulation : simulations) {

@@ -7,6 +7,8 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
+import java.math.BigDecimal;
+import java.math.MathContext;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,6 +26,10 @@ import java.util.zip.GZIPOutputStream;
  * Every line has the same keys: a value that is missing, such as the
  * p-values of a test that was not computed, is null, and so is a number
  * that is not finite, which JSON cannot hold.
+ *
+ * Scores and p-values are rounded to a given number of significant digits
+ * (BigDecimal with a MathContext of that precision, half even), which
+ * keeps the files about half the size at 8 digits.
  */
 final class RecordWriter implements AutoCloseable {
 
@@ -35,9 +41,11 @@ final class RecordWriter implements AutoCloseable {
   private static final Gson GSON = new GsonBuilder().serializeNulls().create();
 
   private final Writer out;
+  private final MathContext digits;
 
-  /** Opens a new file; fails if it exists. */
-  RecordWriter(Path file) throws IOException {
+  /** Opens a new file, to hold numbers to the given significant digits; fails if it exists. */
+  RecordWriter(Path file, int digits) throws IOException {
+    this.digits = new MathContext(digits);
     Files.createDirectories(file.getParent());
     out = new BufferedWriter(new OutputStreamWriter(
         new GZIPOutputStream(Files.newOutputStream(file, StandardOpenOption.CREATE_NEW)),
@@ -67,7 +75,7 @@ final class RecordWriter implements AutoCloseable {
     out.close();
   }
 
-  private static Map<String, Object> scores(Simulation simulation) {
+  private Map<String, Object> scores(Simulation simulation) {
     if (simulation.scores == null) {
       return null;
     }
@@ -78,7 +86,7 @@ final class RecordWriter implements AutoCloseable {
     return scores;
   }
 
-  private static Map<String, Object> pvalues(Simulation simulation) {
+  private Map<String, Object> pvalues(Simulation simulation) {
     if (simulation.pvalues == null) {
       return null;
     }
@@ -110,11 +118,11 @@ final class RecordWriter implements AutoCloseable {
     return authors;
   }
 
-  private static Double finite(double value) {
-    return Double.isFinite(value) ? value : null;
+  private Double finite(double value) {
+    return Double.isFinite(value) ? new BigDecimal(value).round(digits).doubleValue() : null;
   }
 
-  private static List<Double> finite(double[] values) {
+  private List<Double> finite(double[] values) {
     List<Double> list = new ArrayList<>(values.length);
     for (double value : values) {
       list.add(finite(value));
