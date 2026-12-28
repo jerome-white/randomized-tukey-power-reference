@@ -165,7 +165,7 @@ public class ExperimentCompareTests {
                                    runName, String.format("%.3f", es));
                 batches.add(new Batch(runName,
                                       es,
-                                      systemModel.submit(pool, sampleSize, numberOfSystems, es, alpha, seed)));
+                                      systemModel.submit(pool, sampleSize, numberOfSystems, es, alpha, seed, true)));
               }
             }
 

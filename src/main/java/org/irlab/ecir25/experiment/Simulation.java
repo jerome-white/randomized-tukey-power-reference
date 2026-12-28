@@ -12,10 +12,16 @@ import java.util.Map;
  */
 final class Simulation {
 
+  /** The decision of a test that was not computed. */
+  static final int NOT_COMPUTED = -1;
+
   /** The simulation's number within its run and step. */
   final int index;
 
-  /** Each test's 0 or 1 from computeMetric, in the per-run file's order. */
+  /**
+   * Each test's 0 or 1 from computeMetric, in the per-run file's order, or
+   * NOT_COMPUTED for a test that was not run.
+   */
   final int[] decisions;
 
   /** The topic of each score, in the order of the scores. */

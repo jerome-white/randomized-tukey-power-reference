@@ -41,7 +41,7 @@ public class SystemModel {
                                                    int number_of_tests, Long seed) {
     try {
       ExecutorService pool = Executors.newFixedThreadPool(threads);
-      List<Future<Simulation>> futures = submit(pool, queries, numberOfSystems, es, alpha, seed);
+      List<Future<Simulation>> futures = submit(pool, queries, numberOfSystems, es, alpha, seed, true);
       double[][] results = collect(futures, number_of_tests, numberOfSimulationsPerSystem);
 
       pool.shutdown();
@@ -55,12 +55,14 @@ public class SystemModel {
 
   // Submit this run's simulations for one cell size and step to a pool the
   // caller owns, so that many runs and steps can share one queue.
+  // tukey: whether to run the randomized Tukey HSD; when it is not run, its
+  // decision is NOT_COMPUTED and its p-values null.
   public List<Future<Simulation>> submit(ExecutorService pool, int queries, int numberOfSystems,
-                                         double es, double alpha, Long seed) {
+                                         double es, double alpha, Long seed, boolean tukey) {
     List<Future<Simulation>> futures = new ArrayList<>();
     for (int i = 0; i < numberOfSimulationsPerSystem; i++) {
       Random rng = seed == null ? null : new Random(Seeds.derive(seed, i));
-      futures.add(pool.submit(new CompareTestsThread(model, i, queries, numberOfSystems, es, alpha, rng)));
+      futures.add(pool.submit(new CompareTestsThread(model, i, queries, numberOfSystems, es, alpha, rng, tukey)));
     }
     return futures;
   }
@@ -104,9 +106,10 @@ public class SystemModel {
     private final double es;
     private final double alpha;
     private final Random rng;
+    private final boolean tukey;
 
     public CompareTestsThread(ProbabilityModel model, int i, int queries, int numberOfSystems, double es,
-                              double alpha, Random rng) {
+                              double alpha, Random rng, boolean tukey) {
       this.model = model;
       this.i = i;
       this.queries = queries;
@@ -114,6 +117,7 @@ public class SystemModel {
       this.es = es;
       this.alpha = alpha;
       this.rng = rng;
+      this.tukey = tukey;
     }
 
     @Override
@@ -186,12 +190,16 @@ public class SystemModel {
         }
         int byTTestError = computeMetric(byTTestPvalues.length, byTTestRejected, es);
 
-        double[] tukeyPvalues = new RandomisedTukeyHSD(100_000, rng).test(scoreMatrix);
-        int tukeyRejected = 0;
-        for (double pvalue : tukeyPvalues) {
-          if (pvalue <= alpha) tukeyRejected++;
+        double[] tukeyPvalues = null;
+        int tukeyError = Simulation.NOT_COMPUTED;
+        if (tukey) {
+          tukeyPvalues = new RandomisedTukeyHSD(100_000, rng).test(scoreMatrix);
+          int tukeyRejected = 0;
+          for (double pvalue : tukeyPvalues) {
+            if (pvalue <= alpha) tukeyRejected++;
+          }
+          tukeyError = computeMetric(tukeyPvalues.length, tukeyRejected, es);
         }
-        int tukeyError = computeMetric(tukeyPvalues.length, tukeyRejected, es);
 
         double[] unadjustedWilcoxonPValues = new UnadjustedWilcoxon().test(scoreMatrix);
         int unadjustedWilcoxonRejected = 0;
