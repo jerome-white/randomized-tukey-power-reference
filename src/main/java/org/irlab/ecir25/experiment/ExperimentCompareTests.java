@@ -46,6 +46,11 @@ public class ExperimentCompareTests {
   // system property records.digits.
   private static final int RECORD_DIGITS = Integer.getInteger("records.digits", 8);
 
+  // Whether to run the randomized Tukey HSD, from the system property
+  // tukey (default true). Without it, the per-run files hold NaN for it
+  // and the records null.
+  private static final boolean TUKEY = Boolean.parseBoolean(System.getProperty("tukey", "true"));
+
   // One run's simulations for one cell size and step, submitted to the
   // queue, and the file their results go to.
   private static final class Batch {
@@ -83,7 +88,7 @@ public class ExperimentCompareTests {
     double esBound =
         Double.parseDouble(System.getProperty("es.bound", "0.255"));
     LOG.info("Grid: simulations {}, metrics {}, systems {}, topics {}, "
-             + "es step {}, es bound {}, seed {}, records {} ({} digits)",
+             + "es step {}, es bound {}, seed {}, records {} ({} digits), tukey {}",
              SIMULATIONS,
              Arrays.toString(metrics),
              Arrays.toString(numbersOfSystems),
@@ -92,7 +97,8 @@ public class ExperimentCompareTests {
              esBound,
              SEED,
              RECORDS,
-             RECORD_DIGITS);
+             RECORD_DIGITS,
+             TUKEY);
 
     for (MetricEnum metric : metrics) {
       for (double alpha : alphas) {
@@ -165,7 +171,7 @@ public class ExperimentCompareTests {
                                    runName, String.format("%.3f", es));
                 batches.add(new Batch(runName,
                                       es,
-                                      systemModel.submit(pool, sampleSize, numberOfSystems, es, alpha, seed)));
+                                      systemModel.submit(pool, sampleSize, numberOfSystems, es, alpha, seed, TUKEY)));
               }
             }
 
@@ -205,9 +211,14 @@ public class ExperimentCompareTests {
                       "UnadjustedTTest\tBonferroniTTest\tHolmTTest\tBHTTest\tBYTTest\tTukey\tUnadjustedWilcoxon\tBonferroniWilcoxon\tHolmWilcoxon\tBHWilcoxon\tBYWilcoxon\tANOVA");
                   double[] power = new double[number_of_tests];
 
+                  // A test that was not computed has no rate: NaN.
                   for (int j = 0; j < SIMULATIONS; j++) {
                     for (int k = 0; k < number_of_tests; k++) {
-                      power[k] += results[k][j];
+                      if (results[k][j] == Simulation.NOT_COMPUTED) {
+                        power[k] = Double.NaN;
+                      } else {
+                        power[k] += results[k][j];
+                      }
                     }
                   }
 
