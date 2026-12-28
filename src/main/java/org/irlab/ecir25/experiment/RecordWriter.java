@@ -113,7 +113,11 @@ final class RecordWriter implements AutoCloseable {
   private static Map<String, Object> authors(Simulation simulation) {
     Map<String, Object> authors = new LinkedHashMap<>();
     for (int t = 0; t < TESTS.length; t++) {
-      authors.put(TESTS[t], t < simulation.decisions.length ? simulation.decisions[t] : null);
+      Integer decision = null;
+      if (t < simulation.decisions.length && simulation.decisions[t] != Simulation.NOT_COMPUTED) {
+        decision = simulation.decisions[t];
+      }
+      authors.put(TESTS[t], decision);
     }
     return authors;
   }
