@@ -46,20 +46,29 @@ public final class ProbabilityModel {
   }
 
   public double[] sampleMetric(double change, int queries, int queriesImproved) {
+    return sampleMetric(change, queries, queriesImproved, null);
+  }
+
+  // rng: the simulation's generator; null draws as the published code does.
+  public double[] sampleMetric(double change, int queries, int queriesImproved, Random rng) {
     int[] sampledQueries = ArrayUtils.subarray(probCache.keySet().toIntArray(), 0, queries);
-    return sampleMetric(change, queriesImproved, sampledQueries);
+    return sampleMetric(change, queriesImproved, sampledQueries, rng);
   }
 
   public double[] sampleMetric(double change, int queriesImproved, int[] queryIds) {
+    return sampleMetric(change, queriesImproved, queryIds, null);
+  }
+
+  public double[] sampleMetric(double change, int queriesImproved, int[] queryIds, Random rng) {
     Int2ObjectMap<int[]> sampledRelevants = new Int2ObjectOpenHashMap<>(queryIds.length);
     int count = 0;
-    Set<Integer> improvedQueryIds = getRandomQueries(queryIds, queriesImproved);
+    Set<Integer> improvedQueryIds = getRandomQueries(queryIds, queriesImproved, rng);
 
     for (Integer queryId : queryIds) {
       if (improvedQueryIds.contains(queryId)) {
-        sampledRelevants.put(queryId.intValue(), sampleRelevance(queryId, change));
+        sampledRelevants.put(queryId.intValue(), sampleRelevance(queryId, change, rng));
       } else {
-        sampledRelevants.put(queryId.intValue(), sampleRelevance(queryId, 0));
+        sampledRelevants.put(queryId.intValue(), sampleRelevance(queryId, 0, rng));
       }
       count++;
     }
@@ -77,10 +86,14 @@ public final class ProbabilityModel {
     return values;
   }
 
-  private Set<Integer> getRandomQueries(int[] queryIds, int number) {
+  private Set<Integer> getRandomQueries(int[] queryIds, int number, Random rng) {
     Set<Integer> selectedQueries = new HashSet<>();
     List<Integer> list = Arrays.stream(queryIds).boxed().collect(Collectors.toList());
-    Collections.shuffle(list);
+    if (rng == null) {
+      Collections.shuffle(list);
+    } else {
+      Collections.shuffle(list, rng);
+    }
     for (int i = 0; i < number; i++) {
       selectedQueries.add(list.get(i));
     }
@@ -120,6 +133,11 @@ public final class ProbabilityModel {
   }
 
   public int[] sampleRelevance(int queryID, double change) {
+    return sampleRelevance(queryID, change, null);
+  }
+
+  public int[] sampleRelevance(int queryID, double change, Random rng) {
+    Random draws = rng == null ? randomGenerator : rng;
     double[] tmp = new double[0];
     int cacheKey = (int) (change * 1000);
     synchronized (probCache) {
@@ -174,7 +192,7 @@ public final class ProbabilityModel {
 
     int[] sample = new int[tmp.length];
     for (int i = 0; i < sample.length; i++) {
-      if (randomGenerator.nextDouble() <= tmp[i]) {
+      if (draws.nextDouble() <= tmp[i]) {
         sample[i] = 1;
       } else {
         sample[i] = 0;

@@ -24,6 +24,10 @@ public class ExperimentCompareTests {
   private static final int SIMULATIONS =
       Integer.getInteger("simulations", 1000);
 
+  // The base seed, from the system property seed. Without it the
+  // simulations are unseeded, as in the published code.
+  private static final Long SEED = Long.getLong("seed");
+
   public static void run(CommandLine args) {
     int THREADS = Runtime.getRuntime().availableProcessors();
     LOG.info("Running ExperimentCompareTests with {} threads", THREADS);
@@ -44,13 +48,14 @@ public class ExperimentCompareTests {
     double esBound =
         Double.parseDouble(System.getProperty("es.bound", "0.255"));
     LOG.info("Grid: simulations {}, metrics {}, systems {}, topics {}, "
-             + "es step {}, es bound {}",
+             + "es step {}, es bound {}, seed {}",
              SIMULATIONS,
              Arrays.toString(metrics),
              Arrays.toString(numbersOfSystems),
              Arrays.toString(samplesizes),
              esStep,
-             esBound);
+             esBound,
+             SEED);
 
     for (MetricEnum metric : metrics) {
       for (double alpha : alphas) {
@@ -106,11 +111,17 @@ public class ExperimentCompareTests {
 
                 int number_of_tests = 12;
 
+                // The step is named as in the output file's name, so the
+                // accumulated rounding of es does not change the seed.
+                Long seed = SEED == null ? null
+                    : Seeds.derive(SEED, metric.name(), String.format("%.2f", alpha), numberOfSystems, sampleSize,
+                                   runName, String.format("%.3f", es));
                 double[][] results = systemModel.compareUnderProbabilisticModel(sampleSize,
                                                                                 numberOfSystems,
                                                                                 es,
                                                                                 alpha,
-                                                                                number_of_tests);
+                                                                                number_of_tests,
+                                                                                seed);
 
                 try (final PrintWriter writer = new PrintWriter(Files.newBufferedWriter(getTempOutputFile(
                     experimentOutput,

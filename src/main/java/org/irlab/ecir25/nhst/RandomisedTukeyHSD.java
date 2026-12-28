@@ -5,14 +5,22 @@ import org.jblas.DoubleMatrix;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Random;
 import java.util.concurrent.ThreadLocalRandom;
 
 public final class RandomisedTukeyHSD extends MulticomparisonsTest {
 
   private final int permutations;
+  // The permutations' generator; null draws as the published code does.
+  private final Random rng;
 
   public RandomisedTukeyHSD(int permutations) {
+    this(permutations, null);
+  }
+
+  public RandomisedTukeyHSD(int permutations, Random rng) {
     this.permutations = permutations;
+    this.rng = rng;
   }
 
   @Override
@@ -58,7 +66,7 @@ public final class RandomisedTukeyHSD extends MulticomparisonsTest {
 
   private double[][] getPermutation(double[][] matrix) {
     for (double[] row : matrix) {
-      Collections.shuffle(Doubles.asList(row), ThreadLocalRandom.current());
+      Collections.shuffle(Doubles.asList(row), rng == null ? ThreadLocalRandom.current() : rng);
     }
     return matrix;
   }
