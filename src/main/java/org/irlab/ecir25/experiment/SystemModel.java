@@ -9,6 +9,7 @@ import org.jblas.DoubleMatrix;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.concurrent.*;
 
 public class SystemModel {
@@ -30,13 +31,21 @@ public class SystemModel {
 
   public double[][] compareUnderProbabilisticModel(int queries, int numberOfSystems, double es, double alpha,
                                                    int number_of_tests) {
+    return compareUnderProbabilisticModel(queries, numberOfSystems, es, alpha, number_of_tests, null);
+  }
+
+  // seed: the seed of this run, cell size and step, from which each
+  // simulation's generator is derived; null draws as the published code does.
+  public double[][] compareUnderProbabilisticModel(int queries, int numberOfSystems, double es, double alpha,
+                                                   int number_of_tests, Long seed) {
     try {
       double[][] results = new double[number_of_tests][numberOfSimulationsPerSystem];
       ExecutorService pool = Executors.newFixedThreadPool(threads);
 
       List<Future<Pair<Integer, int[]>>> futures = new ArrayList<>();
       for (int i = 0; i < numberOfSimulationsPerSystem; i++) {
-        futures.add(pool.submit(new CompareTestsThread(model, i, queries, numberOfSystems, es, alpha)));
+        Random rng = seed == null ? null : new Random(Seeds.derive(seed, i));
+        futures.add(pool.submit(new CompareTestsThread(model, i, queries, numberOfSystems, es, alpha, rng)));
       }
 
       for (Future<Pair<Integer, int[]>> future : futures) {
@@ -65,15 +74,17 @@ public class SystemModel {
     private final int numberOfSystems;
     private final double es;
     private final double alpha;
+    private final Random rng;
 
     public CompareTestsThread(ProbabilityModel model, int i, int queries, int numberOfSystems, double es,
-                              double alpha) {
+                              double alpha, Random rng) {
       this.model = model;
       this.i = i;
       this.queries = queries;
       this.numberOfSystems = numberOfSystems;
       this.es = es;
       this.alpha = alpha;
+      this.rng = rng;
     }
 
     @Override
@@ -91,7 +102,7 @@ public class SystemModel {
 
         DoubleMatrix scoreMatrix = null;
         for (int i = -limit; i <= upperLimit; i++) {
-          double[] scores = model.sampleMetric(i * es, queries, queries);
+          double[] scores = model.sampleMetric(i * es, queries, queries, rng);
           if (scoreMatrix == null) {
             scoreMatrix = new DoubleMatrix(scores);
           } else {
@@ -134,7 +145,7 @@ public class SystemModel {
         }
         int byTTestError = computeMetric(byTTestPvalues.length, byTTestRejected, es);
 
-        double[] tukeyPvalues = new RandomisedTukeyHSD(100_000).test(scoreMatrix);
+        double[] tukeyPvalues = new RandomisedTukeyHSD(100_000, rng).test(scoreMatrix);
         int tukeyRejected = 0;
         for (double pvalue : tukeyPvalues) {
           if (pvalue <= alpha) tukeyRejected++;
