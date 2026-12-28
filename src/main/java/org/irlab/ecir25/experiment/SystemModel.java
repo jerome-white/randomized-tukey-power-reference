@@ -39,15 +39,36 @@ public class SystemModel {
   public double[][] compareUnderProbabilisticModel(int queries, int numberOfSystems, double es, double alpha,
                                                    int number_of_tests, Long seed) {
     try {
-      double[][] results = new double[number_of_tests][numberOfSimulationsPerSystem];
       ExecutorService pool = Executors.newFixedThreadPool(threads);
+      List<Future<Pair<Integer, int[]>>> futures = submit(pool, queries, numberOfSystems, es, alpha, seed);
+      double[][] results = collect(futures, number_of_tests, numberOfSimulationsPerSystem);
 
-      List<Future<Pair<Integer, int[]>>> futures = new ArrayList<>();
-      for (int i = 0; i < numberOfSimulationsPerSystem; i++) {
-        Random rng = seed == null ? null : new Random(Seeds.derive(seed, i));
-        futures.add(pool.submit(new CompareTestsThread(model, i, queries, numberOfSystems, es, alpha, rng)));
-      }
+      pool.shutdown();
+      pool.awaitTermination(5, TimeUnit.MINUTES);
+      pool.close();
+      return results;
+    } catch (InterruptedException e) {
+      throw new RuntimeException(e);
+    }
+  }
 
+  // Submit this run's simulations for one cell size and step to a pool the
+  // caller owns, so that many runs and steps can share one queue.
+  public List<Future<Pair<Integer, int[]>>> submit(ExecutorService pool, int queries, int numberOfSystems,
+                                                   double es, double alpha, Long seed) {
+    List<Future<Pair<Integer, int[]>>> futures = new ArrayList<>();
+    for (int i = 0; i < numberOfSimulationsPerSystem; i++) {
+      Random rng = seed == null ? null : new Random(Seeds.derive(seed, i));
+      futures.add(pool.submit(new CompareTestsThread(model, i, queries, numberOfSystems, es, alpha, rng)));
+    }
+    return futures;
+  }
+
+  // Wait for submitted simulations and arrange their results by test.
+  public static double[][] collect(List<Future<Pair<Integer, int[]>>> futures, int number_of_tests,
+                                   int simulations) {
+    try {
+      double[][] results = new double[number_of_tests][simulations];
       for (Future<Pair<Integer, int[]>> future : futures) {
         int j = future.get().getLeft();
         int[] result = future.get().getRight();
@@ -55,10 +76,6 @@ public class SystemModel {
           results[i][j] = result[i];
         }
       }
-
-      pool.shutdown();
-      pool.awaitTermination(5, TimeUnit.MINUTES);
-      pool.close();
       return results;
     } catch (ExecutionException | InterruptedException e) {
       throw new RuntimeException(e);

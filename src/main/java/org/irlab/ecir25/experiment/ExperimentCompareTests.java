@@ -13,7 +13,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import org.apache.commons.lang3.tuple.Pair;
 
 public class ExperimentCompareTests {
 
@@ -28,9 +38,26 @@ public class ExperimentCompareTests {
   // simulations are unseeded, as in the published code.
   private static final Long SEED = Long.getLong("seed");
 
+  // One run's simulations for one cell size and step, submitted to the
+  // queue, and the file their results go to.
+  private static final class Batch {
+    final String runName;
+    final double es;
+    final List<Future<Pair<Integer, int[]>>> futures;
+
+    Batch(String runName, double es, List<Future<Pair<Integer, int[]>>> futures) {
+      this.runName = runName;
+      this.es = es;
+      this.futures = futures;
+    }
+  }
+
   public static void run(CommandLine args) {
     int THREADS = Runtime.getRuntime().availableProcessors();
     LOG.info("Running ExperimentCompareTests with {} threads", THREADS);
+    // One queue for every simulation of a cell size: no thread waits for a
+    // batch to finish before the next is started.
+    ExecutorService pool = Executors.newFixedThreadPool(THREADS);
     String collection = args.getOptionValue("c");
     Path runsPath = Path.of(args.getOptionValue("r"));
     Path qrelsPath = Path.of(args.getOptionValue("q"));
@@ -72,6 +99,24 @@ public class ExperimentCompareTests {
             experimentOutput.toFile().mkdir();
 
             String[] files = runsPath.toFile().list();
+
+            // Fit every run's curves, on the queue.
+            Map<String, Future<SystemModel>> fits = new LinkedHashMap<>();
+            for (String runName : files) {
+              String runPath = runsPath + File.separator + runName;
+              fits.put(runName, pool.submit(() -> {
+                SystemModel model = new SystemModel(SIMULATIONS,
+                                                    THREADS,
+                                                    new ProbabilityModel(qrelsPath, metric),
+                                                    runPath);
+                model.fitSystem();
+                return model;
+              }));
+            }
+
+            // Submit every run's simulations, for every step, to the queue.
+            List<Batch> batches = new ArrayList<>();
+            int number_of_tests = 12;
             for (String runName : files) {
               LOG.info("PROCESSING {} from {} with metric {}, sample size {}, and number of systems {}",
                        runName,
@@ -79,13 +124,7 @@ public class ExperimentCompareTests {
                        metric,
                        sampleSize,
                        numberOfSystems);
-              String runPath = runsPath + File.separator + runName;
-
-              SystemModel systemModel = new SystemModel(SIMULATIONS,
-                                                        THREADS,
-                                                        new ProbabilityModel(qrelsPath, metric),
-                                                        runPath);
-              systemModel.fitSystem();
+              SystemModel systemModel = await(fits.get(runName));
 
               for (double es = 0.00d; es <= esBound; es += esStep) {
                 boolean created = createResultsFile(experimentOutput, runName, es);
@@ -109,20 +148,23 @@ public class ExperimentCompareTests {
                          numberOfSystems,
                          es);
 
-                int number_of_tests = 12;
-
                 // The step is named as in the output file's name, so the
                 // accumulated rounding of es does not change the seed.
                 Long seed = SEED == null ? null
                     : Seeds.derive(SEED, metric.name(), String.format("%.2f", alpha), numberOfSystems, sampleSize,
                                    runName, String.format("%.3f", es));
-                double[][] results = systemModel.compareUnderProbabilisticModel(sampleSize,
-                                                                                numberOfSystems,
-                                                                                es,
-                                                                                alpha,
-                                                                                number_of_tests,
-                                                                                seed);
+                batches.add(new Batch(runName,
+                                      es,
+                                      systemModel.submit(pool, sampleSize, numberOfSystems, es, alpha, seed)));
+              }
+            }
 
+            // Write each batch's file as soon as its simulations are done.
+            for (Batch batch : batches) {
+              String runName = batch.runName;
+              double es = batch.es;
+              double[][] results = SystemModel.collect(batch.futures, number_of_tests, SIMULATIONS);
+              {
                 try (final PrintWriter writer = new PrintWriter(Files.newBufferedWriter(getTempOutputFile(
                     experimentOutput,
                     runName,
@@ -156,6 +198,15 @@ public class ExperimentCompareTests {
           }
         }
       }
+    }
+    pool.shutdown();
+  }
+
+  private static <T> T await(Future<T> future) {
+    try {
+      return future.get();
+    } catch (ExecutionException | InterruptedException e) {
+      throw new RuntimeException(e);
     }
   }
 
