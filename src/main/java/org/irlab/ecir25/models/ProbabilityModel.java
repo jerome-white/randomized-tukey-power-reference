@@ -51,8 +51,14 @@ public final class ProbabilityModel {
 
   // rng: the simulation's generator; null draws as the published code does.
   public double[] sampleMetric(double change, int queries, int queriesImproved, Random rng) {
+    return sampleMetricWithTopics(change, queries, queriesImproved, rng)[1];
+  }
+
+  // As sampleMetric, also returning the topic of each score: element 0 holds
+  // the topic ids, element 1 the scores, in the same order.
+  public double[][] sampleMetricWithTopics(double change, int queries, int queriesImproved, Random rng) {
     int[] sampledQueries = ArrayUtils.subarray(probCache.keySet().toIntArray(), 0, queries);
-    return sampleMetric(change, queriesImproved, sampledQueries, rng);
+    return sampleMetricWithTopics(change, queriesImproved, sampledQueries, rng);
   }
 
   public double[] sampleMetric(double change, int queriesImproved, int[] queryIds) {
@@ -60,6 +66,10 @@ public final class ProbabilityModel {
   }
 
   public double[] sampleMetric(double change, int queriesImproved, int[] queryIds, Random rng) {
+    return sampleMetricWithTopics(change, queriesImproved, queryIds, rng)[1];
+  }
+
+  private double[][] sampleMetricWithTopics(double change, int queriesImproved, int[] queryIds, Random rng) {
     Int2ObjectMap<int[]> sampledRelevants = new Int2ObjectOpenHashMap<>(queryIds.length);
     int count = 0;
     Set<Integer> improvedQueryIds = getRandomQueries(queryIds, queriesImproved, rng);
@@ -82,8 +92,10 @@ public final class ProbabilityModel {
       values[count] = entry.getValue();
       count++;
     }
-    ParallelArrays.sort(Arrays.stream(keys).asDoubleStream().toArray(), values, false);
-    return values;
+    // Sorts both arrays in place, by topic id, descending.
+    double[] topics = Arrays.stream(keys).asDoubleStream().toArray();
+    ParallelArrays.sort(topics, values, false);
+    return new double[][] { topics, values };
   }
 
   private Set<Integer> getRandomQueries(int[] queryIds, int number, Random rng) {
