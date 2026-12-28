@@ -23,7 +23,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
-import org.apache.commons.lang3.tuple.Pair;
 
 public class ExperimentCompareTests {
 
@@ -43,9 +42,9 @@ public class ExperimentCompareTests {
   private static final class Batch {
     final String runName;
     final double es;
-    final List<Future<Pair<Integer, int[]>>> futures;
+    final List<Future<Simulation>> futures;
 
-    Batch(String runName, double es, List<Future<Pair<Integer, int[]>>> futures) {
+    Batch(String runName, double es, List<Future<Simulation>> futures) {
       this.runName = runName;
       this.es = es;
       this.futures = futures;

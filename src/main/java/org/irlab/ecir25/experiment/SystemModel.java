@@ -1,6 +1,5 @@
 package org.irlab.ecir25.experiment;
 
-import org.apache.commons.lang3.tuple.Pair;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.irlab.ecir25.models.ProbabilityModel;
@@ -8,7 +7,9 @@ import org.irlab.ecir25.nhst.*;
 import org.jblas.DoubleMatrix;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.*;
 
@@ -40,7 +41,7 @@ public class SystemModel {
                                                    int number_of_tests, Long seed) {
     try {
       ExecutorService pool = Executors.newFixedThreadPool(threads);
-      List<Future<Pair<Integer, int[]>>> futures = submit(pool, queries, numberOfSystems, es, alpha, seed);
+      List<Future<Simulation>> futures = submit(pool, queries, numberOfSystems, es, alpha, seed);
       double[][] results = collect(futures, number_of_tests, numberOfSimulationsPerSystem);
 
       pool.shutdown();
@@ -54,9 +55,9 @@ public class SystemModel {
 
   // Submit this run's simulations for one cell size and step to a pool the
   // caller owns, so that many runs and steps can share one queue.
-  public List<Future<Pair<Integer, int[]>>> submit(ExecutorService pool, int queries, int numberOfSystems,
-                                                   double es, double alpha, Long seed) {
-    List<Future<Pair<Integer, int[]>>> futures = new ArrayList<>();
+  public List<Future<Simulation>> submit(ExecutorService pool, int queries, int numberOfSystems,
+                                         double es, double alpha, Long seed) {
+    List<Future<Simulation>> futures = new ArrayList<>();
     for (int i = 0; i < numberOfSimulationsPerSystem; i++) {
       Random rng = seed == null ? null : new Random(Seeds.derive(seed, i));
       futures.add(pool.submit(new CompareTestsThread(model, i, queries, numberOfSystems, es, alpha, rng)));
@@ -64,25 +65,36 @@ public class SystemModel {
     return futures;
   }
 
-  // Wait for submitted simulations and arrange their results by test.
-  public static double[][] collect(List<Future<Pair<Integer, int[]>>> futures, int number_of_tests,
-                                   int simulations) {
+  // Wait for submitted simulations and arrange their decisions by test.
+  public static double[][] collect(List<Future<Simulation>> futures, int number_of_tests, int simulations) {
+    return decisions(await(futures), number_of_tests, simulations);
+  }
+
+  // Wait for submitted simulations.
+  static List<Simulation> await(List<Future<Simulation>> futures) {
     try {
-      double[][] results = new double[number_of_tests][simulations];
-      for (Future<Pair<Integer, int[]>> future : futures) {
-        int j = future.get().getLeft();
-        int[] result = future.get().getRight();
-        for (int i = 0; i < number_of_tests; i++) {
-          results[i][j] = result[i];
-        }
+      List<Simulation> simulations = new ArrayList<>();
+      for (Future<Simulation> future : futures) {
+        simulations.add(future.get());
       }
-      return results;
+      return simulations;
     } catch (ExecutionException | InterruptedException e) {
       throw new RuntimeException(e);
     }
   }
 
-  private static class CompareTestsThread implements Callable<Pair<Integer, int[]>> {
+  // The simulations' decisions, by test then simulation.
+  static double[][] decisions(List<Simulation> simulations, int number_of_tests, int count) {
+    double[][] results = new double[number_of_tests][count];
+    for (Simulation simulation : simulations) {
+      for (int i = 0; i < number_of_tests; i++) {
+        results[i][simulation.index] = simulation.decisions[i];
+      }
+    }
+    return results;
+  }
+
+  private static class CompareTestsThread implements Callable<Simulation> {
     private final Logger LOG = LogManager.getLogger();
 
     private final ProbabilityModel model;
@@ -105,7 +117,7 @@ public class SystemModel {
     }
 
     @Override
-    public Pair<Integer, int[]> call() {
+    public Simulation call() {
       try {
 
         int posFitted = (numberOfSystems / 2) + 1;
@@ -117,9 +129,21 @@ public class SystemModel {
           upperLimit = limit;
         }
 
+        int[] shifts = new int[limit + upperLimit + 1];
+        double[][] scoresBySystem = new double[shifts.length][];
+        int[] topics = null;
         DoubleMatrix scoreMatrix = null;
         for (int i = -limit; i <= upperLimit; i++) {
-          double[] scores = model.sampleMetric(i * es, queries, queries, rng);
+          double[][] sampled = model.sampleMetricWithTopics(i * es, queries, queries, rng);
+          double[] scores = sampled[1];
+          shifts[i + limit] = i;
+          scoresBySystem[i + limit] = scores;
+          if (topics == null) {
+            topics = new int[sampled[0].length];
+            for (int t = 0; t < topics.length; t++) {
+              topics[t] = (int) sampled[0][t];
+            }
+          }
           if (scoreMatrix == null) {
             scoreMatrix = new DoubleMatrix(scores);
           } else {
@@ -211,7 +235,13 @@ public class SystemModel {
         }
         int anovaError = computeMetric(anovapvalues.length, anovaRejected, es);
 
-        return Pair.of(i,
+        Map<String, double[]> pvalues = new LinkedHashMap<>();
+        pvalues.put("ttest", unadjustedTTestPValues);
+        pvalues.put("wilcoxon", unadjustedWilcoxonPValues);
+        pvalues.put("anova", anovapvalues);
+        pvalues.put("tukey", tukeyPvalues);
+
+        return new Simulation(i,
                        new int[] { unadjustedTTestError,
                                    bonferroniTTestError,
                                    holmTTestError,
@@ -223,10 +253,14 @@ public class SystemModel {
                                    holmWilcoxonError,
                                    bhWilcoxonError,
                                    byWilcoxonError,
-                                   anovaError });
+                                   anovaError },
+                       topics,
+                       shifts,
+                       scoresBySystem,
+                       pvalues);
       } catch (Exception e) {
         LOG.warn("Failed to simulate comparison, including all p-values 1", e);
-        return Pair.of(i, new int[] { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 });
+        return new Simulation(i, new int[] { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 }, null, null, null, null);
       }
     }
 
