@@ -23,7 +23,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
-import org.apache.commons.lang3.tuple.Pair;
 
 public class ExperimentCompareTests {
 
@@ -38,14 +37,23 @@ public class ExperimentCompareTests {
   // simulations are unseeded, as in the published code.
   private static final Long SEED = Long.getLong("seed");
 
+  // Whether to write a record of every simulation (#5), from the system
+  // property records. Without it nothing beyond the per-run files is
+  // written, as in the published code.
+  private static final boolean RECORDS = Boolean.getBoolean("records");
+
+  // The significant digits of the records' scores and p-values, from the
+  // system property records.digits.
+  private static final int RECORD_DIGITS = Integer.getInteger("records.digits", 8);
+
   // One run's simulations for one cell size and step, submitted to the
   // queue, and the file their results go to.
   private static final class Batch {
     final String runName;
     final double es;
-    final List<Future<Pair<Integer, int[]>>> futures;
+    final List<Future<Simulation>> futures;
 
-    Batch(String runName, double es, List<Future<Pair<Integer, int[]>>> futures) {
+    Batch(String runName, double es, List<Future<Simulation>> futures) {
       this.runName = runName;
       this.es = es;
       this.futures = futures;
@@ -75,14 +83,16 @@ public class ExperimentCompareTests {
     double esBound =
         Double.parseDouble(System.getProperty("es.bound", "0.255"));
     LOG.info("Grid: simulations {}, metrics {}, systems {}, topics {}, "
-             + "es step {}, es bound {}, seed {}",
+             + "es step {}, es bound {}, seed {}, records {} ({} digits)",
              SIMULATIONS,
              Arrays.toString(metrics),
              Arrays.toString(numbersOfSystems),
              Arrays.toString(samplesizes),
              esStep,
              esBound,
-             SEED);
+             SEED,
+             RECORDS,
+             RECORD_DIGITS);
 
     for (MetricEnum metric : metrics) {
       for (double alpha : alphas) {
@@ -159,11 +169,33 @@ public class ExperimentCompareTests {
               }
             }
 
-            // Write each batch's file as soon as its simulations are done.
+            // Write each batch's file as soon as its simulations are done,
+            // and its records, one file per step for every run.
+            Path recordsFolder = outputFolderPath.resolve("records")
+                                                 .resolve(metric.name())
+                                                 .resolve("systems-" + numberOfSystems)
+                                                 .resolve("topics-" + sampleSize);
+            Map<String, RecordWriter> writers = new LinkedHashMap<>();
             for (Batch batch : batches) {
               String runName = batch.runName;
               double es = batch.es;
-              double[][] results = SystemModel.collect(batch.futures, number_of_tests, SIMULATIONS);
+              List<Simulation> simulations = SystemModel.await(batch.futures);
+              double[][] results = SystemModel.decisions(simulations, number_of_tests, SIMULATIONS);
+              if (RECORDS) {
+                String step = String.format("%.3f", es);
+                try {
+                  RecordWriter writer = writers.get(step);
+                  if (writer == null) {
+                    writer = new RecordWriter(recordsFolder.resolve("step-" + step + ".jsonl.gz"), RECORD_DIGITS);
+                    writers.put(step, writer);
+                  }
+                  for (Simulation simulation : simulations) {
+                    writer.write(metric.name(), alpha, Double.parseDouble(step), runName, SEED, simulation);
+                  }
+                } catch (IOException e) {
+                  throw new RuntimeException(e);
+                }
+              }
               {
                 try (final PrintWriter writer = new PrintWriter(Files.newBufferedWriter(getTempOutputFile(
                     experimentOutput,
@@ -193,6 +225,13 @@ public class ExperimentCompareTests {
                 } catch (IOException e) {
                   LOG.error("problem in experiments", e);
                 }
+              }
+            }
+            for (RecordWriter writer : writers.values()) {
+              try {
+                writer.close();
+              } catch (IOException e) {
+                throw new RuntimeException(e);
               }
             }
           }
