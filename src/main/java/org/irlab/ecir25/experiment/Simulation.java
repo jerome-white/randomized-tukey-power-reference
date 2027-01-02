@@ -6,9 +6,10 @@ import java.util.Map;
  * What one simulation produced: the decisions of the twelve tests, and the
  * data and raw p-values behind them, for the records (#5).
  *
- * A system is named by its shift multiplier i: its curves are the run's,
- * with weights scaled by 1 + i * es. Pairs are in the order of the tests'
- * p-values: (shifts[a], shifts[b]) for a < b, a the outer loop.
+ * A system has a shift multiplier i: its curves are the run's, with
+ * weights scaled by 1 + i * es (Shifts). In the records it is named by its
+ * multiplier, a repeat getting a copy number (Shifts.names). Pairs are in
+ * the order of the tests' p-values: (a, b) for a < b, a the outer loop.
  */
 final class Simulation {
 

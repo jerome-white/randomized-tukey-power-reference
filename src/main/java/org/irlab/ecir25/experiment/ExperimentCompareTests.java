@@ -99,6 +99,12 @@ public class ExperimentCompareTests {
              RECORDS,
              RECORD_DIGITS,
              TUKEY);
+    // Checked before any simulation, so a wrong list stops the run at
+    // once.
+    Shifts.check(numbersOfSystems);
+    for (int numberOfSystems : numbersOfSystems) {
+      LOG.info("Shifts for {} systems: {}", numberOfSystems, Arrays.toString(Shifts.forSystems(numberOfSystems)));
+    }
 
     for (MetricEnum metric : metrics) {
       for (double alpha : alphas) {

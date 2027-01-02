@@ -80,8 +80,9 @@ final class RecordWriter implements AutoCloseable {
       return null;
     }
     Map<String, Object> scores = new LinkedHashMap<>();
-    for (int s = 0; s < simulation.shifts.length; s++) {
-      scores.put(Integer.toString(simulation.shifts[s]), finite(simulation.scores[s]));
+    String[] names = Shifts.names(simulation.shifts);
+    for (int s = 0; s < names.length; s++) {
+      scores.put(names[s], finite(simulation.scores[s]));
     }
     return scores;
   }
@@ -98,10 +99,11 @@ final class RecordWriter implements AutoCloseable {
         continue;
       }
       Map<String, Object> pairs = new LinkedHashMap<>();
+      String[] names = Shifts.names(simulation.shifts);
       int k = 0;
-      for (int a = 0; a < simulation.shifts.length; a++) {
-        for (int b = a + 1; b < simulation.shifts.length; b++) {
-          pairs.put(simulation.shifts[a] + "," + simulation.shifts[b], finite(values[k]));
+      for (int a = 0; a < names.length; a++) {
+        for (int b = a + 1; b < names.length; b++) {
+          pairs.put(names[a] + "," + names[b], finite(values[k]));
           k++;
         }
       }
