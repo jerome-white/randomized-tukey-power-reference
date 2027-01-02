@@ -60,9 +60,10 @@ public class SystemModel {
   public List<Future<Simulation>> submit(ExecutorService pool, int queries, int numberOfSystems,
                                          double es, double alpha, Long seed, boolean tukey) {
     List<Future<Simulation>> futures = new ArrayList<>();
+    int[] shifts = Shifts.forSystems(numberOfSystems);
     for (int i = 0; i < numberOfSimulationsPerSystem; i++) {
       Random rng = seed == null ? null : new Random(Seeds.derive(seed, i));
-      futures.add(pool.submit(new CompareTestsThread(model, i, queries, numberOfSystems, es, alpha, rng, tukey)));
+      futures.add(pool.submit(new CompareTestsThread(model, i, queries, shifts, es, alpha, rng, tukey)));
     }
     return futures;
   }
@@ -102,18 +103,18 @@ public class SystemModel {
     private final ProbabilityModel model;
     private final int i;
     private final int queries;
-    private final int numberOfSystems;
+    private final int[] shifts;
     private final double es;
     private final double alpha;
     private final Random rng;
     private final boolean tukey;
 
-    public CompareTestsThread(ProbabilityModel model, int i, int queries, int numberOfSystems, double es,
+    public CompareTestsThread(ProbabilityModel model, int i, int queries, int[] shifts, double es,
                               double alpha, Random rng, boolean tukey) {
       this.model = model;
       this.i = i;
       this.queries = queries;
-      this.numberOfSystems = numberOfSystems;
+      this.shifts = shifts;
       this.es = es;
       this.alpha = alpha;
       this.rng = rng;
@@ -124,24 +125,15 @@ public class SystemModel {
     public Simulation call() {
       try {
 
-        int posFitted = (numberOfSystems / 2) + 1;
-        int limit = numberOfSystems - posFitted;
-        int upperLimit;
-        if (numberOfSystems % 2 == 0) {
-          upperLimit = limit + 1;
-        } else {
-          upperLimit = limit;
-        }
-
-        int[] shifts = new int[limit + upperLimit + 1];
+        // The systems in the order of their multipliers (Shifts): by
+        // default the authors' consecutive integers, drawn in their order.
         double[][] scoresBySystem = new double[shifts.length][];
         int[] topics = null;
         DoubleMatrix scoreMatrix = null;
-        for (int i = -limit; i <= upperLimit; i++) {
-          double[][] sampled = model.sampleMetricWithTopics(i * es, queries, queries, rng);
+        for (int s = 0; s < shifts.length; s++) {
+          double[][] sampled = model.sampleMetricWithTopics(shifts[s] * es, queries, queries, rng);
           double[] scores = sampled[1];
-          shifts[i + limit] = i;
-          scoresBySystem[i + limit] = scores;
+          scoresBySystem[s] = scores;
           if (topics == null) {
             topics = new int[sampled[0].length];
             for (int t = 0; t < topics.length; t++) {
